@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ShieldCheck, AlertTriangle, AlertOctagon, Info, CheckCircle2, PlayCircle, Download, Printer,
+  ShieldCheck, AlertTriangle, AlertOctagon, Info, CheckCircle2, PlayCircle, Download,
   History, ChevronRight, RefreshCw, ArrowDownRight, ArrowUpRight, Minus, Building2, MapPin,
 } from "lucide-react";
 import { api } from "../services/api";
-import { downloadPdf, printPdf } from "../services/pdf";
+import { downloadPdf } from "../services/pdf";
 import { loadScopeOptions, type ScopeOptions } from "./ScopePicker";
 import { Card } from "./Card";
 import { Button } from "./Button";
@@ -124,7 +124,7 @@ const label = "mb-1 block text-xs font-medium uppercase tracking-wide text-gray-
 /** The audit as a registered, verifiable PDF (same engine as every report). */
 function pdfSpec(r: Result) {
   return {
-    title: `AI Audit — ${r.cooperativeName}`,
+    title: `AI Audit (${r.periodLabel})`,
     subtitle: `For ${r.periodLabel}`,
     cooperativeId: r.cooperativeId,
     narrative: [r.verdict],
@@ -328,7 +328,7 @@ export function AiAudit() {
             <div className="flex flex-wrap items-start justify-between gap-6">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-[#2D6A4F]">{result.cooperativeName}{result.sector ? ` · ${result.sector} sector` : ""}</p>
-                <h3 className="mt-1 text-xl font-bold text-gray-900">AI audit — {result.periodLabel}</h3>
+                <h3 className="mt-1 text-xl font-bold text-gray-900">AI audit ({result.periodLabel})</h3>
                 <p className="mt-2 max-w-2xl text-sm leading-relaxed text-gray-700">{result.verdict}</p>
                 <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
                   <span>Run {when(result.runAt)}{result.runByName ? ` by ${result.runByName}` : ""}</span>
@@ -348,9 +348,6 @@ export function AiAudit() {
               </div>
             </div>
             <div className="mt-5 flex flex-wrap gap-2 border-t border-gray-100 pt-4">
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => printPdf(pdfSpec(result)))}>
-                <span className="flex items-center gap-1.5"><Printer className="h-4 w-4" />Print</span>
-              </Button>
               <Button size="sm" disabled={busy} onClick={() => act(() => downloadPdf(pdfSpec(result)))}>
                 <span className="flex items-center gap-1.5"><Download className="h-4 w-4" />Download PDF</span>
               </Button>

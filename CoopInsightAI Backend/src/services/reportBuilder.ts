@@ -1008,7 +1008,6 @@ async function generalReport(cooperativeId: string | null, from: string, to: str
   const sections: ReportSection[] = [
     {
       title: "1. Member engagement",
-      paragraphs: membership.narrative.slice(1),
       facts: [
         { label: "Members at start / end", value: `${pick(membership, "Members at start")} / ${pick(membership, "Members at end")}` },
         { label: "Joined / left", value: `${pick(membership, "Joined")} / ${pick(membership, "Left")}` },
@@ -1020,7 +1019,7 @@ async function generalReport(cooperativeId: string | null, from: string, to: str
     },
     {
       title: "2. Activities",
-      paragraphs: activities.narrative,
+      paragraphs: activities.narrative.slice(0, 1),
       // One cooperative: list what it held. Several: the comparison table in
       // section 5 says it better than dozens of rows of meetings.
       ...(cooperativeId && activities.sections[0]
@@ -1044,7 +1043,6 @@ async function generalReport(cooperativeId: string | null, from: string, to: str
     },
     {
       title: "4. Members' savings",
-      paragraphs: savings.narrative.slice(0, 1),
       facts: savings.summary,
     },
   ];
@@ -1084,8 +1082,6 @@ async function generalReport(cooperativeId: string | null, from: string, to: str
 
   return {
     narrative: [
-      `This report summarises the period ${longDay(from)} to ${longDay(to)}: how members took part, what ` +
-        `activities were held, and how money came in and went out.`,
       membership.narrative[0],
       money_.narrative[0],
     ].filter(Boolean),
@@ -1253,10 +1249,10 @@ async function memberStatement(viewer: Viewer, target: Target, from: string, to:
 // ── Entry point ──────────────────────────────────────────────────────────────
 
 export const REPORT_TITLES: Record<string, string> = {
-  general: "General Report — Members, Activities and Finances",
+  general: "General Report (Members, Activities and Finances)",
   requests_register: "Services, Requests and Audits Register",
   member_statement: "Member Statement",
-  financial_summary: "Financial Report — Income and Expenditure",
+  financial_summary: "Financial Report (Income and Expenditure)",
   savings_growth: "Members' Savings and Shares Statement",
   loan_performance: "Loan Portfolio Report",
   member_activity: "Membership Report",

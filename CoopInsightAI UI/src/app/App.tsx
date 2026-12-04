@@ -539,7 +539,16 @@ function AppRoutes() {
         <Route path="transactions/:id" element={<TransactionDetails />} />
         <Route path="ai-insights" element={<AIInsights />} />
         <Route path="ai-insights/:id" element={<AIInsightDetail />} />
-        <Route path="government-monitoring" element={<GovernmentMonitoring />} />
+        <Route
+          path="government-monitoring"
+          element={
+            // Oversight only: the general manager, administrators, and the
+            // sector, district and RCA officers. Never a manager or a member.
+            <RoleRoute roles={["government", "admin", "generalManager"]}>
+              <GovernmentMonitoring />
+            </RoleRoute>
+          }
+        />
         <Route path="reports" element={<Reports />} />
         {/*
           One cooperative profile page, not two. /cooperatives/profile?id=… and

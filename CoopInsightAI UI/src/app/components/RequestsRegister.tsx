@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, Printer, Clock, AlertTriangle, RefreshCw } from "lucide-react";
+import { Download, Clock, AlertTriangle, RefreshCw } from "lucide-react";
 import { api } from "../services/api";
-import { downloadFromApi, printFromApi } from "../services/pdf";
+import { downloadFromApi } from "../services/pdf";
 import { ScopePicker, defaultScope, scopeQuery, type ScopeValue } from "./ScopePicker";
 import { Card } from "./Card";
 import { Button } from "./Button";
@@ -148,9 +148,6 @@ export function RequestsRegister() {
             </select>
           </div>
           <div className="flex gap-2">
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => printFromApi(pdfPath))}>
-              <span className="flex items-center gap-1.5"><Printer className="h-4 w-4" />Print</span>
-            </Button>
             <Button size="sm" disabled={busy} onClick={() => act(() => downloadFromApi(pdfPath, "requests-register.pdf"))}>
               <span className="flex items-center gap-1.5"><Download className="h-4 w-4" />Download PDF</span>
             </Button>

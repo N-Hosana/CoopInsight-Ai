@@ -3,13 +3,13 @@ import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
-import { downloadFromApi, printFromApi } from "../services/pdf";
+import { downloadFromApi } from "../services/pdf";
 import { MoreInfo } from "../components/MoreInfo";
 import { ScopePicker, defaultScope, type ScopeValue } from "../components/ScopePicker";
 import { DocumentView, dateTime, type DocumentInfo, type ReportContent } from "../components/DocumentView";
 import {
-  FileText, Download, Eye, X, Trash2, Printer, LayoutDashboard, Wallet, ClipboardList, ShieldCheck,
-  User, FileSpreadsheet, Search, AlertTriangle,
+  FileText, Download, Eye, X, Trash2, LayoutDashboard, Wallet, ClipboardList, ShieldCheck,
+  User, Search, AlertTriangle,
 } from "lucide-react";
 
 /**
@@ -153,10 +153,9 @@ export function Reports() {
       setViewing({ row, content: res.data.content, document: res.data.document });
     }, row.id);
 
-  const download = (row: ReportRow, format: "pdf" | "csv") =>
+  const download = (row: ReportRow, format: "pdf") =>
     run(() => downloadFromApi(`/reports/${row.id}/download?format=${format}`, fileName(row.title, format)), row.id);
 
-  const print = (row: ReportRow) => run(() => printFromApi(`/reports/${row.id}/download?format=pdf`), row.id);
 
   const remove = (row: ReportRow) => {
     if (!window.confirm(`Delete "${row.title}"? It can be generated again, but it will get a new reference.`)) return;
@@ -301,7 +300,6 @@ export function Reports() {
                           <div className="flex items-center justify-end gap-1">
                             <IconButton label="Open" onClick={() => open(r)} disabled={disabled}><Eye className="h-4 w-4" /></IconButton>
                             <IconButton label="Download PDF" onClick={() => download(r, "pdf")} disabled={disabled}><Download className="h-4 w-4" /></IconButton>
-                            <IconButton label="Print" onClick={() => print(r)} disabled={disabled}><Printer className="h-4 w-4" /></IconButton>
                             <IconButton label="Delete" onClick={() => remove(r)} disabled={disabled} danger><Trash2 className="h-4 w-4" /></IconButton>
                           </div>
                         ) : (
@@ -329,15 +327,8 @@ export function Reports() {
       {viewing && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4" onClick={() => setViewing(null)}>
           <div className="my-6 w-full max-w-5xl rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-2xl border-b border-gray-200 bg-white/95 px-6 py-3 backdrop-blur">
-              <p className="truncate text-sm font-medium text-gray-700">{viewing.content.title}</p>
+            <div className="sticky top-0 z-10 flex items-center justify-end gap-3 rounded-t-2xl bg-white/95 px-6 py-3 backdrop-blur">
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" disabled={busy === viewing.row.id} onClick={() => download(viewing.row, "csv")}>
-                  <span className="flex items-center gap-1.5"><FileSpreadsheet className="h-4 w-4" />Spreadsheet</span>
-                </Button>
-                <Button size="sm" variant="outline" disabled={busy === viewing.row.id} onClick={() => print(viewing.row)}>
-                  <span className="flex items-center gap-1.5"><Printer className="h-4 w-4" />Print</span>
-                </Button>
                 <Button size="sm" disabled={busy === viewing.row.id} onClick={() => download(viewing.row, "pdf")}>
                   <span className="flex items-center gap-1.5"><Download className="h-4 w-4" />Download PDF</span>
                 </Button>

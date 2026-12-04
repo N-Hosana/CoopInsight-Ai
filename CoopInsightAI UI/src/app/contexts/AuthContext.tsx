@@ -204,6 +204,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  /*
+   * One browser, one session. The tokens live in localStorage, which every tab
+   * shares, so signing in as someone else in a second tab silently swapped the
+   * token under the first: that tab still showed (say) the RCA officer's menus
+   * while sending the member's token, and the server — correctly — answered
+   * "Insufficient permissions". When another tab changes who is signed in, this
+   * tab reloads into that session instead of carrying on as a mismatch.
+   */
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== "coopinsight_user" && e.key !== null) return;
+      const next = localStorage.getItem("coopinsight_user");
+      let nextId: string | null = null;
+      try {
+        nextId = next ? JSON.parse(next).id ?? null : null;
+      } catch {
+        nextId = null;
+      }
+      const currentId = user?.id ?? null;
+      if (nextId !== currentId) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [user?.id]);
+
   // ─── Step 1: validate credentials, dispatch OTP ───────────────────────────
   const sendOTP = async (email: string, password: string, _role: User["role"]): Promise<boolean> => {
     setLoginError(null);

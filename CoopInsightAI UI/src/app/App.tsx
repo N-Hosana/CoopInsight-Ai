@@ -284,7 +284,7 @@ function Layout() {
   };
 
   return (
-    <div className="min-h-screen bg-background md:flex">
+    <div className="min-h-screen bg-background md:flex md:h-screen md:overflow-hidden">
       {/* Mobile sidebar overlay */}
       <div
         className={`fixed inset-0 z-30 bg-black/40 transition-opacity duration-200 md:hidden ${sidebarOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"}`}
@@ -312,7 +312,7 @@ function Layout() {
           <p className="text-sm text-sidebar-foreground/80 mt-1">Gasabo District</p>
         </div>
 
-        <nav className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4 scrollbar-hidden">
+        <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-4 scrollbar-hidden">
           {NAV_GROUPS.map((group) => {
             const items = navigation.filter((item) => item.group === group);
             if (!items.length) return null;
@@ -368,7 +368,7 @@ function Layout() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex min-h-screen flex-col transition-all duration-200">
+      <div className="flex-1 flex min-h-screen min-w-0 flex-col transition-all duration-200 md:h-screen md:min-h-0">
         {/* Top Navigation Bar */}
         <header className="bg-card border-b border-border sticky top-0 z-10 shadow-sm">
           <div className="px-4 py-4 flex items-center justify-between md:px-8">
@@ -404,7 +404,7 @@ function Layout() {
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 min-h-0 overflow-x-auto overflow-y-auto p-4 md:p-8">
+        <main id="app-main" className="flex-1 min-h-0 overflow-x-auto overflow-y-auto p-4 md:p-8">
           <div className="mx-auto w-full max-w-7xl">
             <Outlet />
           </div>

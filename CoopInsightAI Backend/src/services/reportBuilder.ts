@@ -1372,7 +1372,7 @@ export function toPdfSpec(content: ReportContent, document?: PdfDocumentInfo): P
     summary: content.summary ?? [],
     sections: content.sections ?? [],
     signatories: content.signatories ?? [],
-    footer: content.title,
+    footer: false,
   };
 }
 

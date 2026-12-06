@@ -1,11 +1,12 @@
+# CoopInsight AI — Web app
 
-  # Design CoopInsightAI Dashboard UI
+The React / TypeScript / Vite front end for CoopInsight AI. It runs on
+http://localhost:5173 and needs the API running on http://localhost:5000.
 
-  This is a code bundle for Design CoopInsightAI Dashboard UI. The original project is available at https://www.figma.com/design/oVjUqZ653IvB6gwd0oalJJ/Design-CoopInsightAI-Dashboard-UI.
+```bash
+pnpm install
+pnpm dev
+```
 
-  ## Running the code
-
-  Run `npm i` to install the dependencies.
-
-  Run `npm run dev` to start the development server.
-  
+Setup, sign-in accounts and an overview of the system are in the
+[main README](../README.md).

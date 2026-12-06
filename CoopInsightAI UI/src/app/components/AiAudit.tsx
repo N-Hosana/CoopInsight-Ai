@@ -204,6 +204,8 @@ export function AiAudit() {
     try {
       const r = await api.get<{ data: Result }>(`/ai-audit/${id}`);
       setResult(r.data);
+      // On desktop the page scrolls inside #app-main, not the window.
+      document.getElementById("app-main")?.scrollTo({ top: 0, behavior: "smooth" });
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err: any) {
       setError(err?.message ?? "Could not open that audit.");

@@ -1,27 +1,16 @@
-# CoopInsightAI Backend
+# CoopInsight AI — API
 
-This backend is a simple Node.js + Express + TypeScript API for the CoopInsightAI application.
+The Node.js / Express / TypeScript API for CoopInsight AI. It runs on
+http://localhost:5000, with every endpoint under `/api`.
 
-## Setup
+```bash
+pnpm install
+cp .env.example .env        # fill in DATABASE_URL, JWT_SECRET, JWT_REFRESH_SECRET
+psql -d coopinsight_ai -f src/db/schema.sql
+pnpm migrate
+pnpm seed                   # demo data — wipes existing data
+pnpm dev
+```
 
-1. Install dependencies:
-   ```bash
-   cd "CoopInsightAI Backend"
-   pnpm install
-   ```
-
-2. Start development server:
-   ```bash
-   pnpm dev
-   ```
-
-3. The API runs on `http://localhost:4000` by default.
-
-## Available endpoints
-
-- `GET /api/cooperatives`
-- `GET /api/cooperatives/:id`
-- `POST /api/cooperatives`
-- `GET /api/members`
-- `GET /api/transactions`
-- `GET /api/activities`
+Setup, sign-in accounts and an overview of the system are in the
+[main README](../README.md).

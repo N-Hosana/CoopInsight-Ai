@@ -67,7 +67,8 @@ export interface PdfDocumentSpec {
   sections?: PdfSection[];
   /** Titles to sign against, e.g. "President", "Secretary". */
   signatories?: string[];
-  footer?: string;
+  /** Footer text; `false` prints no footer at all. */
+  footer?: string | false;
 }
 
 // The app's palette: forest green, deep green, the gold accent.
@@ -170,7 +171,7 @@ export function renderPdf(spec: PdfDocumentSpec): Promise<Buffer> {
 
     // ── Header: the cooperative, the report, the period. Nothing else. ─────
     // Who generated it and when are written at the end of the document; the
-    // reference and verification code are in the footer.
+    // reference and verification code are in the footer, when there is one.
     doc.y += 6;
     if (spec.organisation) {
       doc.font("Helvetica-Bold").fontSize(10).fillColor(GREEN)
@@ -409,6 +410,7 @@ export function renderPdf(spec: PdfDocumentSpec): Promise<Buffer> {
     for (let i = range.start; i < range.start + range.count; i++) {
       doc.switchToPage(i);
       doc.rect(0, 0, doc.page.width, 5).fillColor(GREEN).fill();
+      if (spec.footer === false) continue;
       const fy = doc.page.height - doc.page.margins.bottom + 24;
       // Writing below the bottom margin would otherwise start a new page.
       const saved = doc.page.margins.bottom;

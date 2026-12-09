@@ -29,6 +29,7 @@ import { writableCooperative } from "../services/cooperativeAccess";
 import {
   DISSOLUTION_STAGES,
   FORMATION_STAGES,
+  GOOD_STANDING_STAGES,
   ISSUE_STAGES,
   buildRequestProcess,
 } from "../services/requestProcess";
@@ -41,6 +42,16 @@ import {
   resolveSeverity,
 } from "../services/issueReports";
 import { broadcastToCooperative, notifyOversight } from "../services/broadcast";
+import {
+  LOOKBACK_MONTHS,
+  MIN_ATTENDANCE_SHARE,
+  MIN_CONTRIBUTION_SHARE,
+  MIN_MEMBERSHIP_MONTHS,
+  STANDING_PURPOSES,
+  assessStanding,
+  issueGoodStandingCertificate,
+  standingPurposeLabel,
+} from "../services/goodStanding";
 
 const router = Router();
 router.use(authenticate);
@@ -65,7 +76,16 @@ const STATUS_FOR_STAGE: Record<Stage, string> = {
   rca: "pending_rca",
 };
 
-const STAGE_LABEL: Record<Stage, string> = {
+/**
+ * A certificate of good standing starts one step lower: the member's own
+ * cooperative manager endorses it before the sector officer sees it. It is not
+ * in STAGE_ORDER, so approving it there moves the request to the sector.
+ */
+const COOPERATIVE_STAGE = "cooperative";
+const MANAGER_ROLES = ["manager", "cooperative"];
+
+const STAGE_LABEL: Record<string, string> = {
+  cooperative: "Cooperative Manager",
   sector: "Sector Cooperative Officer",
   district: "District Cooperative Officer",
   rca: "RCA Officer",
@@ -224,6 +244,15 @@ router.get("/criteria", (_req: Request, res: Response) => {
         formation: FORMATION_STAGES,
         dissolution: DISSOLUTION_STAGES,
         issue_report: ISSUE_STAGES,
+        good_standing: GOOD_STANDING_STAGES,
+      },
+      // A serving member asking for proof of membership in good standing.
+      goodStanding: {
+        purposes: STANDING_PURPOSES,
+        minMembershipMonths: MIN_MEMBERSHIP_MONTHS,
+        minContributionShare: MIN_CONTRIBUTION_SHARE,
+        minAttendanceShare: MIN_ATTENDANCE_SHARE,
+        lookbackMonths: LOOKBACK_MONTHS,
       },
       // What an ordinary member may raise on their own account, and how fast
       // each kind of problem has to be answered.
@@ -247,6 +276,12 @@ router.get("/criteria", (_req: Request, res: Response) => {
           note:
             "Any member may report a problem with their own cooperative. An officer may file on " +
             "a cooperative's behalf but must name which cooperative.",
+        },
+        good_standing: {
+          roles: ["member", "manager"],
+          note:
+            "A serving member asks for their own certificate. The account must be linked to an " +
+            "active member on the cooperative's register.",
         },
         dissolution: {
           roles: ["manager", "admin", "generalManager"],
@@ -492,6 +527,180 @@ router.post("/issue", async (req: Request, res: Response) => {
     });
   } catch (err) {
     console.error("POST /cooperative-requests/issue error:", err);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+});
+
+// ─── GET /good-standing/preview ───────────────────────────────────────────────
+// What the officers will see, shown to the member BEFORE they file, so nobody
+// is surprised by their own record three weeks later.
+router.get("/good-standing/preview", async (req: Request, res: Response) => {
+  try {
+    const link = await query(`SELECT member_id, cooperative_id FROM users WHERE id = $1`, [req.user!.userId]);
+    const memberId = link.rows[0]?.member_id as string | null;
+    if (!memberId) {
+      return res.json({
+        success: true,
+        data: null,
+        message: "Your account is not linked to a member on any cooperative's register.",
+      });
+    }
+    const standing = await assessStanding(memberId);
+    res.json({ success: true, data: standing });
+  } catch (err) {
+    console.error("GET /cooperative-requests/good-standing/preview error:", err);
+    res.status(500).json({ success: false, message: "Internal server error" });
+  }
+});
+
+// ─── POST /good-standing ──────────────────────────────────────────────────────
+// A serving member asks for a certificate that they belong to their cooperative
+// and are a member in good standing — proof for a bank, an employer, an embassy.
+//
+// Unlike the certificate issued on leaving, nothing ends here: the member stays
+// a member. The request climbs the sector -> district -> RCA chain, and the
+// RCA's approval issues the certificate.
+router.post("/good-standing", async (req: Request, res: Response) => {
+  try {
+    const actor = await loadActor(req.user!.userId);
+    if (!actor) return res.status(401).json({ success: false, message: "Not authenticated" });
+
+    const { purposeId, purposeDetail, contactPhone } = req.body;
+    const purposeLabel = standingPurposeLabel(purposeId);
+    if (!purposeLabel) {
+      return res.status(400).json({
+        success: false,
+        message: `purposeId must be one of: ${STANDING_PURPOSES.map((p) => p.id).join(", ")}`,
+      });
+    }
+    if (purposeId === "other" && String(purposeDetail ?? "").trim().length < 5) {
+      return res.status(400).json({ success: false, message: "Say what the certificate is for." });
+    }
+
+    // Only for oneself: the account must point at a member on the register.
+    const link = await query(`SELECT member_id FROM users WHERE id = $1`, [actor.id]);
+    const memberId = link.rows[0]?.member_id as string | null;
+    if (!memberId) {
+      return res.status(403).json({
+        success: false,
+        message:
+          "Your account is not linked to a member on any cooperative's register. Ask your " +
+          "cooperative's manager to link it first.",
+      });
+    }
+
+    const standing = await assessStanding(memberId);
+    if (!standing) return res.status(404).json({ success: false, message: "Member record not found" });
+    if (!standing.checks.find((c) => c.id === "active")?.ok) {
+      return res.status(409).json({
+        success: false,
+        message:
+          "Only an active member can ask for a certificate of good standing. A member who has " +
+          "left receives a certificate of membership when their exit is approved.",
+      });
+    }
+
+    const coop = (
+      await query(
+        `SELECT c.id, c.name, c.sector, c.cell, c.village
+           FROM members m JOIN cooperatives c ON c.id = m.cooperative_id
+          WHERE m.id = $1 AND c.deleted_at IS NULL`,
+        [memberId]
+      )
+    ).rows[0];
+    if (!coop) return res.status(404).json({ success: false, message: "Cooperative not found" });
+
+    const open = await query(
+      `SELECT reference FROM cooperative_requests
+        WHERE request_type = 'good_standing' AND member_id = $1 AND status LIKE 'pending%'`,
+      [memberId]
+    );
+    if ((open.rowCount ?? 0) > 0) {
+      return res.status(409).json({
+        success: false,
+        message: `You already have a certificate request in progress (${open.rows[0].reference}).`,
+      });
+    }
+
+    // The manager endorses the request first. A manager asking for their own
+    // certificate cannot endorse themselves, so theirs goes straight to the
+    // sector officer.
+    const filedByManager = MANAGER_ROLES.includes(actor.role) && actor.cooperativeId === coop.id;
+    const firstStage = filedByManager ? "sector" : COOPERATIVE_STAGE;
+
+    const year = new Date().getFullYear();
+    const seq = await query(
+      `SELECT COUNT(*) AS n FROM cooperative_requests
+        WHERE request_type = 'good_standing' AND EXTRACT(YEAR FROM created_at) = $1`,
+      [year]
+    );
+    const reference = `GSR/${year}/${String(parseInt(seq.rows[0].n, 10) + 1).padStart(4, "0")}`;
+    const detail = purposeId === "other" ? String(purposeDetail).trim() : purposeDetail ? String(purposeDetail).trim() : "";
+    const purposeText = purposeId === "other" ? detail : detail ? `${purposeLabel} — ${detail}` : purposeLabel;
+
+    const inserted = await query(
+      `INSERT INTO cooperative_requests
+         (request_type, reference, submitted_by, contact_name, contact_phone, contact_email,
+          sector, cell, village, cooperative_id, member_id, purpose, standing,
+          current_stage, status, response_due_at)
+       VALUES ('good_standing',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,
+               $14, $15, NOW() + ($13 || ' days')::interval)
+       RETURNING id`,
+      [
+        reference,
+        actor.id,
+        standing.memberName,
+        contactPhone || "",
+        req.body.contactEmail || null,
+        coop.sector,
+        coop.cell,
+        coop.village,
+        coop.id,
+        memberId,
+        purposeText,
+        JSON.stringify({ ...standing, purposeId, purposeDetail: detail || null, filedByManager }),
+        String(STAGE_RESPONSE_DAYS),
+        firstStage,
+        `pending_${firstStage}`,
+      ]
+    );
+
+    const announcement =
+      `${standing.memberName} of ${coop.name} has asked for a certificate of membership in good ` +
+      `standing (${reference}), for: ${purposeText}.`;
+    let notified = 0;
+    if (filedByManager) {
+      notified = await notifyStage("sector", coop.sector, "Certificate of good standing requested", announcement);
+    } else {
+      const managers = await query(
+        `SELECT id FROM users WHERE cooperative_id = $1 AND role = ANY($2) AND status = 'active' AND id <> $3`,
+        [coop.id, MANAGER_ROLES, actor.id]
+      );
+      for (const m of managers.rows) {
+        await query(
+          `INSERT INTO notifications (user_id, title, message, type, link)
+           VALUES ($1,$2,$3,'alert','/rca-services?tab=standing')`,
+          [m.id, "Certificate of good standing to endorse", `${announcement} Your endorsement is needed first.`]
+        );
+      }
+      notified = managers.rowCount ?? 0;
+    }
+
+    const created = await query(`${SELECT_REQUEST} WHERE r.id = $1`, [inserted.rows[0].id]);
+    res.status(201).json({
+      success: true,
+      message:
+        (filedByManager
+          ? `Request ${reference} sent to the ${coop.sector} sector cooperative officer. `
+          : `Request ${reference} sent to your cooperative's manager to endorse; it then goes to the ` +
+            `${coop.sector} sector cooperative officer. `) +
+        "After that it goes to the district and the RCA. You will be notified at each step, and the " +
+        "certificate will appear under your certificates once the RCA approves it.",
+      data: withProcess(created.rows[0]),
+      notifiedOfficers: notified,
+    });
+  } catch (err) {
+    console.error("POST /cooperative-requests/good-standing error:", err);
     res.status(500).json({ success: false, message: "Internal server error" });
   }
 });
@@ -955,7 +1164,16 @@ router.get("/", async (req: Request, res: Response) => {
 
     if (stage === null) {
       params.push(actor.id);
-      conditions.push(`r.submitted_by = $${params.length}`);
+      const own = `r.submitted_by = $${params.length}`;
+      // A manager sees their members' certificate requests, which they endorse.
+      if (MANAGER_ROLES.includes(actor.role) && actor.cooperativeId) {
+        params.push(actor.cooperativeId);
+        conditions.push(
+          `(${own} OR (r.request_type = 'good_standing' AND r.cooperative_id = $${params.length}))`
+        );
+      } else {
+        conditions.push(own);
+      }
     } else if (stage !== "any") {
       params.push(actor.id);
       const own = `r.submitted_by = $${params.length}`;
@@ -1028,7 +1246,11 @@ router.get("/:id", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "Request not found" });
     }
     const request = result.rows[0];
-    if (reviewerStage(actor!) === null && request.submitted_by !== actor!.id) {
+    const endorsingManager =
+      request.request_type === "good_standing" &&
+      MANAGER_ROLES.includes(actor!.role) &&
+      actor!.cooperativeId === request.cooperative_id;
+    if (reviewerStage(actor!) === null && request.submitted_by !== actor!.id && !endorsingManager) {
       return res.status(403).json({ success: false, message: "Access denied" });
     }
     res.json({ success: true, data: withProcess(request) });
@@ -1390,7 +1612,7 @@ router.patch("/:id/decision", async (req: Request, res: Response) => {
     if (!actor) return res.status(401).json({ success: false, message: "Not authenticated" });
 
     const stage = reviewerStage(actor);
-    if (stage === null) {
+    if (stage === null && !MANAGER_ROLES.includes(actor.role)) {
       return res.status(403).json({ success: false, message: "You are not a cooperative oversight officer." });
     }
 
@@ -1428,7 +1650,28 @@ router.patch("/:id/decision", async (req: Request, res: Response) => {
     }
 
     const currentStage = r.current_stage as Stage;
-    if (stage !== "any" && stage !== currentStage) {
+
+    // ── The cooperative's own step ──────────────────────────────────────────
+    // Taken by a manager of the member's cooperative, never the member
+    // themselves. Oversight officers wait for it (administrators excepted).
+    if ((currentStage as string) === COOPERATIVE_STAGE) {
+      const ownManager =
+        MANAGER_ROLES.includes(actor.role) && actor.cooperativeId === r.cooperative_id;
+      if (stage !== "any" && !ownManager) {
+        return res.status(403).json({
+          success: false,
+          message: "This request is waiting for the member's cooperative manager to endorse it.",
+        });
+      }
+      if (actor.id === r.submitted_by) {
+        return res.status(403).json({ success: false, message: "You cannot endorse your own request." });
+      }
+    } else if (stage === null) {
+      return res.status(403).json({
+        success: false,
+        message: `This request is with the ${STAGE_LABEL[currentStage]}.`,
+      });
+    } else if (stage !== "any" && stage !== currentStage) {
       return res.status(403).json({
         success: false,
         message: `This request is with the ${STAGE_LABEL[currentStage]}; you act at ${STAGE_LABEL[stage as Stage]} level.`,
@@ -1487,6 +1730,18 @@ router.patch("/:id/decision", async (req: Request, res: Response) => {
           auditRecommendation: concluded.recommendation,
         });
       }
+    }
+
+    // ── A good-standing certificate is issued as the RCA approves ───────────
+    // Issued BEFORE the review is recorded: if the member has left in the
+    // meantime, the approval is refused and nothing is half-done.
+    let issuedCertificate: { id: string; certificateNumber: string; verificationCode: string } | null = null;
+    if (r.request_type === "good_standing" && finalStage && decision === "approved") {
+      const outcome = await issueGoodStandingCertificate(r, { id: actor.id, name: actor.name });
+      if ("refused" in outcome) {
+        return res.status(409).json({ success: false, message: outcome.refused });
+      }
+      issuedCertificate = outcome;
     }
 
     await query(
@@ -1566,6 +1821,13 @@ router.patch("/:id/decision", async (req: Request, res: Response) => {
               link: "/rca-services",
             });
           }
+        } else if (r.request_type === "good_standing") {
+          // Nothing about the cooperative changes: the certificate issued
+          // above is the whole outcome.
+          outcomeMessage =
+            `${r.reference} has been approved by the RCA. Certificate ` +
+            `${issuedCertificate?.certificateNumber} has been issued to ${r.contact_name} and can be ` +
+            "downloaded from their certificates.";
         } else if (r.request_type === "formation") {
           const created = await query(
             `INSERT INTO cooperatives
@@ -1674,7 +1936,9 @@ router.patch("/:id/decision", async (req: Request, res: Response) => {
 
     await notifyApplicant(
       r.submitted_by,
-      `Cooperative ${r.request_type} request update`,
+      r.request_type === "good_standing"
+        ? "Certificate of good standing — update"
+        : `Cooperative ${r.request_type} request update`,
       `${outcomeMessage}${note ? ` Note: ${String(note).trim()}` : ""}`
     );
 
@@ -1685,6 +1949,7 @@ router.patch("/:id/decision", async (req: Request, res: Response) => {
       data: withProcess(updated.rows[0]),
       createdCooperativeId,
       issuedPermit,
+      issuedCertificate,
     });
   } catch (err) {
     console.error("PATCH /cooperative-requests/:id/decision error:", err);

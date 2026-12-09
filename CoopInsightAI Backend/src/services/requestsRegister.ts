@@ -50,6 +50,7 @@ const KIND_LABELS: Record<string, string> = {
   change_name: "Change of name",
   duplicate_certificate: "Replacement certificate",
   issue_report: "Issue reported",
+  good_standing: "Certificate of good standing",
   membership_exit: "Leaving the cooperative",
   audit_financial: "Financial audit request",
   audit_general: "General audit request",
@@ -76,6 +77,7 @@ const stateOf = (status: string): RegisterRow["state"] =>
 const words = (v: string) => (v ? v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, " ") : v);
 
 const STATUS_LABELS: Record<string, string> = {
+  pending_cooperative: "With the cooperative manager",
   pending_sector: "With the sector officer",
   pending_district: "With the district office",
   pending_rca: "With the RCA",
@@ -95,6 +97,7 @@ function stageLabel(source: string, stage: string | null, status: string): strin
   if (source === "exit") return "General assembly";
   if (source === "funding") return "Support partner";
   const s = (stage ?? status ?? "").toLowerCase();
+  if (s === "cooperative" || s === "pending_cooperative") return "Cooperative manager";
   if (s.includes("sector")) return "Sector officer";
   if (s.includes("district")) return "District office";
   if (s.includes("rca")) return "RCA";

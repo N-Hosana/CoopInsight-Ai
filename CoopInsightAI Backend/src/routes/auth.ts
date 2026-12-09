@@ -4,9 +4,34 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { query } from "../config/db";
 import { authenticate } from "../middleware/auth";
+import { openSession, findOpenSession, touchSession, endSession } from "../services/sessions";
 import { emailConfigured, sendEmailCode, verifyEmailCode, smtpConfigured, sendOwnCode } from "../services/email";
 
 const router = Router();
+
+function signAccessToken(user: any, sid: string) {
+  return jwt.sign(
+    {
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      cooperativeId: user.cooperative_id,
+      name: user.name,
+      // Which tier of the oversight chain this account acts at, if any. It
+      // belongs in the token because authorisation turns on it: `government`
+      // alone does not say whether the holder decides at sector, district or
+      // RCA level, and the request chain needs to know which.
+      oversightLevel: user.oversight_level,
+      sector: user.sector,
+      sid,
+    },
+    process.env.JWT_SECRET!,
+    { expiresIn: "30m" }
+  );
+}
+
+const signRefreshToken = (userId: string, sid: string) =>
+  jwt.sign({ userId, sid }, process.env.JWT_REFRESH_SECRET!, { expiresIn: "7d" });
 
 const generateOTP = () => crypto.randomInt(100000, 1000000).toString();
 const isProduction = () => process.env.NODE_ENV === "production";
@@ -134,6 +159,8 @@ router.post("/login", async (req: Request, res: Response) => {
 
     await query("UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1", [user.id]);
 
+    // The successful sign-in is recorded when the code is accepted
+    // (/verify-otp): a correct password alone has not signed anybody in.
     const issued = await issueCode(user.email);
     if (issued.failed) {
       return res.status(issued.rateLimited ? 429 : 503).json({ success: false, message: NOT_SENT });
@@ -143,12 +170,6 @@ router.post("/login", async (req: Request, res: Response) => {
       "INSERT INTO otp_codes (user_id, code, purpose, expires_at) VALUES ($1, $2, 'login', NOW() + INTERVAL '5 minutes')",
       [user.id, issued.code]
     );
-
-    // Log login activity — non-fatal so it never blocks the OTP response
-    query(
-      "INSERT INTO login_activity (user_id, email, status, ip_address, user_agent, attempted_at) VALUES ($1, $2, $3, $4, $5, NOW())",
-      [user.id, user.email, "success", req.ip, req.headers["user-agent"] || ""]
-    ).catch((err) => console.error("[DB] Login activity log failed:", err.message));
 
     return res.json({
       success: true,
@@ -270,26 +291,16 @@ router.post("/verify-otp", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    const accessToken = jwt.sign(
-      {
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-        cooperativeId: user.cooperative_id,
-        name: user.name,
-        // Which tier of the oversight chain this account acts at, if any. It
-        // belongs in the token because authorisation turns on it: `government`
-        // alone does not say whether the holder decides at sector, district or
-        // RCA level, and the request chain needs to know which.
-        oversightLevel: user.oversight_level,
-        sector: user.sector,
-      },
-      process.env.JWT_SECRET!,
-      { expiresIn: "30m" }
-    );
-    const refreshToken = jwt.sign({ userId: user.id }, process.env.JWT_REFRESH_SECRET!, { expiresIn: "7d" });
+    const userAgent = req.headers["user-agent"] || "";
+    const sid = await openSession(user.id, req.ip, userAgent);
+    const accessToken = signAccessToken(user, sid);
+    const refreshToken = signRefreshToken(user.id, sid);
 
     await query("UPDATE users SET refresh_token = $1, last_login_at = NOW() WHERE id = $2", [refreshToken, user.id]);
+    query(
+      "INSERT INTO login_activity (user_id, email, status, ip_address, user_agent, attempted_at) VALUES ($1, $2, 'success', $3, $4, NOW())",
+      [user.id, user.email, req.ip, userAgent]
+    ).catch((err) => console.error("[DB] Login activity log failed:", err.message));
 
     return res.json({
       success: true,
@@ -327,9 +338,14 @@ router.post("/register", async (req: Request, res: Response) => {
       return res.status(400).json({ message: "Password must be at least 8 characters" });
     }
 
-    const allowedRoles = ["admin", "manager", "generalManager", "member", "government", "cooperative"];
-    if (role && !allowedRoles.includes(role)) {
-      return res.status(400).json({ message: "Invalid role" });
+    // The account type is chosen on the sign-up form, but never administrator:
+    // otherwise anyone could give themselves full control of the system.
+    const selfRegisterRoles = ["member", "manager", "generalManager", "government"];
+    if (role && !selfRegisterRoles.includes(role)) {
+      return res.status(400).json({
+        success: false,
+        message: "That account type cannot be registered here. Administrator accounts are created by an existing administrator.",
+      });
     }
 
     const existing = await query("SELECT id FROM users WHERE email = $1", [email.toLowerCase()]);
@@ -586,35 +602,31 @@ router.post("/refresh-token", async (req: Request, res: Response) => {
       return res.status(401).json({ success: false, message: "Invalid refresh token" });
     }
 
-    const userResult = await query("SELECT * FROM users WHERE id = $1 AND refresh_token = $2", [
-      decoded.userId,
-      refreshToken,
-    ]);
+    const userResult = await query("SELECT * FROM users WHERE id = $1 AND status <> 'suspended'", [decoded.userId]);
     const user = userResult.rows[0];
-
     if (!user) {
       return res.status(401).json({ success: false, message: "Session expired" });
     }
 
-    const accessToken = jwt.sign(
-      {
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-        cooperativeId: user.cooperative_id,
-        name: user.name,
-        // Which tier of the oversight chain this account acts at, if any. It
-        // belongs in the token because authorisation turns on it: `government`
-        // alone does not say whether the holder decides at sector, district or
-        // RCA level, and the request chain needs to know which.
-        oversightLevel: user.oversight_level,
-        sector: user.sector,
-      },
-      process.env.JWT_SECRET!,
-      { expiresIn: "30m" }
-    );
+    if (decoded.sid) {
+      // Each sign-in is its own session, so several devices can be signed in at once.
+      if (!(await findOpenSession(decoded.sid, user.id))) {
+        return res.status(401).json({ success: false, message: "Session expired" });
+      }
+      touchSession(decoded.sid);
+      return res.json({ success: true, accessToken: signAccessToken(user, decoded.sid), expiresIn: 1800 });
+    }
 
-    return res.json({ success: true, accessToken, expiresIn: 1800 });
+    // A token from before sessions were tracked: still honoured if it is the
+    // account's current one, and moved onto a session of its own so it is
+    // counted from now on. The client stores the replacement refresh token.
+    if (user.refresh_token !== refreshToken) {
+      return res.status(401).json({ success: false, message: "Session expired" });
+    }
+    const sid = await openSession(user.id, req.ip, req.headers["user-agent"] || "");
+    const newRefresh = signRefreshToken(user.id, sid);
+    await query("UPDATE users SET refresh_token = $1 WHERE id = $2", [newRefresh, user.id]);
+    return res.json({ success: true, accessToken: signAccessToken(user, sid), refreshToken: newRefresh, expiresIn: 1800 });
   } catch (err) {
     console.error("Refresh token error:", err);
     return res.status(500).json({ success: false, message: "Internal server error" });
@@ -624,7 +636,9 @@ router.post("/refresh-token", async (req: Request, res: Response) => {
 // POST /logout (requires authenticate middleware)
 router.post("/logout", authenticate, async (req: Request, res: Response) => {
   try {
-    await query("UPDATE users SET refresh_token = NULL WHERE id = $1", [req.user!.userId]);
+    // Ends this device's session only; other devices stay signed in.
+    if (req.user!.sid) await endSession(req.user!.sid);
+    else await query("UPDATE users SET refresh_token = NULL WHERE id = $1", [req.user!.userId]);
     return res.json({ success: true, message: "Logged out successfully" });
   } catch (err) {
     console.error("Logout error:", err);

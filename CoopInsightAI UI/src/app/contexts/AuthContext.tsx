@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
+import { authStore } from "../services/authStorage";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -63,9 +64,9 @@ interface AuthContextType {
   verifyEmail: (email: string, token: string) => Promise<boolean>;
   logout: () => void;
   isAuthenticated: boolean;
-  sendOTP: (email: string, password: string, role: User["role"]) => Promise<boolean>;
+  sendOTP: (email: string, password: string) => Promise<boolean>;
   verifyOTP: (email: string, otp: string) => Promise<boolean>;
-  loginWithOTP: (email: string, role: User["role"]) => Promise<boolean>;
+  loginWithOTP: (email: string) => Promise<boolean>;
   loginAttempts: { [email: string]: number };
   lastLoginAttempt: { [email: string]: number };
   devOtp: string | null;
@@ -149,7 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * REVALIDATE THE STORED SESSION ON LOAD
    * ───────────────────────────────────────────────────────────────────────────
    *
-   * The stored user was read straight out of localStorage and trusted, which
+   * The stored user was read straight out of storage and trusted, which
    * meant the header could say one thing while the page said another. That is
    * exactly what happens when an account's cooperative changes underneath a
    * live session: the header kept rendering the cooperative name cached at
@@ -163,12 +164,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * rather than leaving someone on a page whose every request will fail.
    */
   useEffect(() => {
-    const stored = localStorage.getItem("coopinsight_user");
+    const stored = authStore.get("user");
     if (stored) {
       try { setUser(JSON.parse(stored)); } catch { /* ignore */ }
     }
 
-    const token = localStorage.getItem("coopinsight_access_token");
+    const token = authStore.get("access");
     if (!token) return;
 
     let cancelled = false;
@@ -181,9 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (res.status === 401) {
           // The refresh path in services/api.ts handles expiry for ordinary
           // requests; reaching here means the session cannot be recovered.
-          localStorage.removeItem("coopinsight_user");
-          localStorage.removeItem("coopinsight_access_token");
-          localStorage.removeItem("coopinsight_refresh_token");
+          authStore.clear();
           if (!cancelled) setUser(null);
           return;
         }
@@ -192,7 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const fresh = mapApiUser(await res.json());
         if (cancelled) return;
         setUser(fresh);
-        localStorage.setItem("coopinsight_user", JSON.stringify(fresh));
+        authStore.set("user", JSON.stringify(fresh));
       } catch {
         // Offline or the backend is restarting. Keep the cached user rather
         // than signing someone out because their laptop lost wifi.
@@ -204,33 +203,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  /*
-   * One browser, one session. The tokens live in localStorage, which every tab
-   * shares, so signing in as someone else in a second tab silently swapped the
-   * token under the first: that tab still showed (say) the RCA officer's menus
-   * while sending the member's token, and the server — correctly — answered
-   * "Insufficient permissions". When another tab changes who is signed in, this
-   * tab reloads into that session instead of carrying on as a mismatch.
-   */
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== "coopinsight_user" && e.key !== null) return;
-      const next = localStorage.getItem("coopinsight_user");
-      let nextId: string | null = null;
-      try {
-        nextId = next ? JSON.parse(next).id ?? null : null;
-      } catch {
-        nextId = null;
-      }
-      const currentId = user?.id ?? null;
-      if (nextId !== currentId) window.location.reload();
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [user?.id]);
+  // No cross-tab syncing: each tab keeps its own sign-in (services/authStorage),
+  // so several accounts can be signed in side by side in one browser.
 
   // ─── Step 1: validate credentials, dispatch OTP ───────────────────────────
-  const sendOTP = async (email: string, password: string, _role: User["role"]): Promise<boolean> => {
+  // The account's role comes from the server, never from the sign-in form.
+  const sendOTP = async (email: string, password: string): Promise<boolean> => {
     setLoginError(null);
     try {
       const data = await authPost("/auth/login", { email, password });
@@ -277,8 +255,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!pendingUserId) return false;
     try {
       const data = await authPost("/auth/verify-otp", { userId: pendingUserId, otp });
-      localStorage.setItem("coopinsight_access_token", data.accessToken);
-      localStorage.setItem("coopinsight_refresh_token", data.refreshToken);
+      authStore.begin(data.accessToken, data.refreshToken);
       const mapped = mapApiUser(data.user);
       pendingUserRef.current = mapped;
       return true;
@@ -288,11 +265,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   // ─── Step 3: commit the verified user to state ───────────────────────────
-  const loginWithOTP = async (_email: string, _role: User["role"]): Promise<boolean> => {
+  const loginWithOTP = async (_email: string): Promise<boolean> => {
     const userToCommit = pendingUserRef.current;
     if (!userToCommit) return false;
     setUser(userToCommit);
-    localStorage.setItem("coopinsight_user", JSON.stringify(userToCommit));
+    authStore.set("user", JSON.stringify(userToCommit));
     pendingUserRef.current = null;
     setPendingUserId(null);
     setDevOtp(null);
@@ -301,7 +278,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // ─── Single-step login (not used by Login.tsx but kept for completeness) ──
   const login = async (email: string, password: string, _role?: User["role"]): Promise<boolean> => {
-    const ok = await sendOTP(email, password, "member");
+    const ok = await sendOTP(email, password);
     return ok;
   };
 
@@ -336,7 +313,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // ─── Logout ───────────────────────────────────────────────────────────────
   const logout = async () => {
-    const token = localStorage.getItem("coopinsight_access_token");
+    const token = authStore.get("access");
     if (token) {
       try {
         await fetch(`${API_URL}/auth/logout`, {
@@ -346,9 +323,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch { /* fire-and-forget */ }
     }
     setUser(null);
-    localStorage.removeItem("coopinsight_user");
-    localStorage.removeItem("coopinsight_access_token");
-    localStorage.removeItem("coopinsight_refresh_token");
+    authStore.clear();
   };
 
   return (

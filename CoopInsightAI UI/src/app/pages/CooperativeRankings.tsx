@@ -55,8 +55,9 @@ interface Standing {
   evidence: {
     income: number;
     expense: number;
-    surplus: number;
-    surplusPerMember: number;
+    /** Null when no transaction was recorded that month. */
+    surplus: number | null;
+    surplusPerMember: number | null;
     savingsGrowthPerMember: number | null;
     contributors: number;
     contributorShare: number;
@@ -122,8 +123,8 @@ function Figure({ d, s }: { d: DimensionKey; s: Standing }) {
   let main: string;
   let muted = false;
   if (d === "finances") {
-    main = e.income || e.expense ? `${e.surplus >= 0 ? "+" : ""}${short(e.surplus)}` : "No entries";
-    muted = !e.income && !e.expense;
+    main = e.surplus === null ? "No entries" : `${e.surplus >= 0 ? "+" : ""}${short(e.surplus)}`;
+    muted = e.surplus === null;
   } else if (d === "engagement") {
     main = `${e.contributorShare}% paying`;
   } else {
@@ -456,15 +457,15 @@ export function CooperativeRankings({ embedded = false }: { embedded?: boolean }
                                 </div>
                                 <div>
                                   <p className="text-gray-500">Surplus per member</p>
-                                  <p className={`font-medium ${s.evidence.surplusPerMember >= 0 ? "text-gray-900" : "text-red-600"}`}>
-                                    {money(s.evidence.surplusPerMember)}
+                                  <p className={`font-medium ${(s.evidence.surplusPerMember ?? 0) >= 0 ? "text-gray-900" : "text-red-600"}`}>
+                                    {s.evidence.surplusPerMember === null ? "No transactions recorded" : money(s.evidence.surplusPerMember)}
                                   </p>
                                 </div>
                                 <div>
                                   <p className="text-gray-500">Savings growth per member</p>
                                   <p className="font-medium text-gray-900">
                                     {s.evidence.savingsGrowthPerMember === null
-                                      ? "No prior month to compare"
+                                      ? s.evidence.surplusPerMember === null ? "No transactions recorded" : "No prior month to compare"
                                       : money(s.evidence.savingsGrowthPerMember)}
                                   </p>
                                 </div>

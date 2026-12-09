@@ -1,3 +1,4 @@
+import { authStore } from "./authStorage";
 /**
  * Downloads as PDF documents.
  *
@@ -34,7 +35,7 @@ export interface PdfSpec {
 }
 
 const authHeaders = (): Record<string, string> => {
-  const token = localStorage.getItem("coopinsight_access_token");
+  const token = authStore.get("access");
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 

@@ -187,6 +187,53 @@ export const ISSUE_STAGES = [
   },
 ] as const;
 
+/**
+ * A member asking for proof that they belong to their cooperative, and are a
+ * member in good standing. Nothing about the cooperative changes; the RCA's
+ * approval issues the certificate.
+ */
+export const GOOD_STANDING_STAGES = [
+  {
+    key: "filed",
+    title: "Certificate requested",
+    actor: "cooperative" as const,
+    description:
+      "The member says what the certificate is for. The system reads their own record (how long " +
+      "they have been a member, contributions, attendance, loans) and attaches it to the request, " +
+      "so every officer judges the same facts.",
+  },
+  {
+    key: "cooperative",
+    title: "Cooperative manager endorses",
+    actor: "cooperative" as const,
+    description:
+      "The member's own cooperative confirms they are a member and vouches for them. A manager " +
+      "asking for their own certificate cannot endorse it, so theirs skips this step.",
+  },
+  {
+    key: "sector",
+    title: "Sector cooperative officer checks the record",
+    actor: "sector" as const,
+    description:
+      "The officer closest to the cooperative confirms the member is who they say and that the " +
+      "record holds up. They forward it, return it, or refuse it with a reason.",
+  },
+  {
+    key: "district",
+    title: "District cooperative officer endorses",
+    actor: "district" as const,
+    description: "The district office endorses the sector officer's finding.",
+  },
+  {
+    key: "rca",
+    title: "RCA approves and issues the certificate",
+    actor: "rca" as const,
+    description:
+      "On the RCA's approval the certificate is generated with the RCA's mark and a verification " +
+      "code, and the member can download it straight away.",
+  },
+] as const;
+
 interface RequestFacts {
   requestType: string;
   status: string;
@@ -211,11 +258,14 @@ export function buildRequestProcess(facts: RequestFacts): {
 } {
   const isDissolution = facts.requestType === "dissolution";
   const isIssue = facts.requestType === "issue_report";
+  const isGoodStanding = facts.requestType === "good_standing";
   const definitions = isDissolution
     ? DISSOLUTION_STAGES
     : isIssue
       ? ISSUE_STAGES
-      : FORMATION_STAGES;
+      : isGoodStanding
+        ? GOOD_STANDING_STAGES
+        : FORMATION_STAGES;
 
   const approvedAt = (stage: string) =>
     facts.reviews.find((r) => r.stage === stage && r.decision === "approved")?.reviewedAt ??
@@ -263,6 +313,7 @@ export function buildRequestProcess(facts: RequestFacts): {
         stage.completedAt = facts.createdAt;
         break;
 
+      case "cooperative":
       case "sector":
       case "district": {
         const rejected = rejectedAt(definition.key);
@@ -280,6 +331,12 @@ export function buildRequestProcess(facts: RequestFacts): {
           if (returned) {
             stage.detail =
               "Returned to the applicant for more information. It stays at this level until they resubmit.";
+          }
+        } else if (definition.key === "cooperative" && facts.currentStage !== "cooperative") {
+          // Moved on without an endorsement: filed by the manager themselves.
+          stage.state = "skipped";
+          if (facts.currentStage !== "closed" || facts.reviews.length) {
+            stage.detail = "Filed by the cooperative's manager, so it went straight to the sector officer.";
           }
         }
         break;
@@ -346,7 +403,9 @@ export function buildRequestProcess(facts: RequestFacts): {
             ? "The cooperative has been struck off and its permit revoked."
             : isIssue
               ? "The RCA has ruled on the report and said what is to be done."
-              : "The cooperative is on the register and holds its first operating permit.";
+              : isGoodStanding
+                ? "The certificate has been issued and is ready to download."
+                : "The cooperative is on the register and holds its first operating permit.";
         } else if (rejected) {
           stage.state = "failed";
           stage.completedAt = rejected;

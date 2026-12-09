@@ -2,34 +2,39 @@ import { useEffect, useState } from "react";
 import { api } from "../services/api";
 
 /**
- * Member engagement for one cooperative: how often each member turns up, and
- * how regularly they pay in. Two measures and the score made from them.
- * Training is not scored separately; a training is an activity and is already
- * counted in attendance.
+ * Member engagement for one cooperative over the last six months: the share of
+ * months each member paid in, and the share of the activities they were invited
+ * to that they attended. The same two things the league table and audit
+ * measure for the cooperative as a whole, so the numbers agree.
  */
 
 interface Entry {
   memberId: string;
   memberName: string;
   activityFrequency: number;
+  activityMeasured?: boolean;
   contributionConsistency: number;
+  monthsPaid?: number;
+  monthsInWindow?: number;
+  activitiesInvited?: number;
+  activitiesAttended?: number;
   overallScore: number;
   band: "high" | "moderate" | "at_risk";
 }
 
 const BAND: Record<Entry["band"], { label: string; badge: string }> = {
-  high: { label: "Engaged", badge: "bg-green-100 text-green-800" },
-  moderate: { label: "Moderate", badge: "bg-amber-100 text-amber-800" },
-  at_risk: { label: "Drifting away", badge: "bg-red-100 text-red-700" },
+  high: { label: "Active", badge: "bg-green-100 text-green-800" },
+  moderate: { label: "Partly active", badge: "bg-amber-100 text-amber-800" },
+  at_risk: { label: "Rarely taking part", badge: "bg-red-100 text-red-700" },
 };
 
-function Bar({ value, colour }: { value: number; colour: string }) {
+function Bar({ value, colour, detail }: { value: number; colour: string; detail?: string }) {
   return (
     <div className="flex items-center gap-2">
       <div className="h-2 w-20 rounded-full bg-gray-200">
         <div className={`h-2 rounded-full ${colour}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
       </div>
-      <span className="tabular-nums text-gray-700">{Math.round(value)}</span>
+      <span className="tabular-nums text-gray-700">{detail ?? `${Math.round(value)}%`}</span>
     </div>
   );
 }
@@ -71,7 +76,7 @@ export function MemberEngagement({ cooperativeId }: { cooperativeId?: string }) 
 
   return (
     <div className="space-y-4">
-      {note && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{note}</p>}
+      {note && <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{note}</p>}
       {entries.length === 0 && !note && <p className="text-sm text-gray-500">No members to score yet.</p>}
       {entries.length > 0 && (
         <>
@@ -88,8 +93,8 @@ export function MemberEngagement({ cooperativeId }: { cooperativeId?: string }) 
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-700">
                   <th className="px-4 py-2.5 font-medium">Member</th>
-                  <th className="px-4 py-2.5 font-medium">Attendance at activities</th>
-                  <th className="px-4 py-2.5 font-medium">Regularity of contributions</th>
+                  <th className="px-4 py-2.5 font-medium">Activities attended</th>
+                  <th className="px-4 py-2.5 font-medium">Months paid in</th>
                   <th className="px-4 py-2.5 font-medium">Engagement</th>
                 </tr>
               </thead>
@@ -97,8 +102,24 @@ export function MemberEngagement({ cooperativeId }: { cooperativeId?: string }) 
                 {shown.map((e) => (
                   <tr key={e.memberId} className="border-b border-gray-100 last:border-0">
                     <td className="px-4 py-2.5 font-medium text-gray-900">{e.memberName}</td>
-                    <td className="px-4 py-2.5"><Bar value={e.activityFrequency} colour="bg-[#2D6A4F]" /></td>
-                    <td className="px-4 py-2.5"><Bar value={e.contributionConsistency} colour="bg-blue-600" /></td>
+                    <td className="px-4 py-2.5">
+                      {e.activityMeasured === false ? (
+                        <span className="text-gray-400">Not invited to any</span>
+                      ) : (
+                        <Bar
+                          value={e.activityFrequency}
+                          colour="bg-[#2D6A4F]"
+                          detail={e.activitiesInvited != null ? `${e.activitiesAttended} of ${e.activitiesInvited}` : undefined}
+                        />
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <Bar
+                        value={e.contributionConsistency}
+                        colour="bg-blue-600"
+                        detail={e.monthsInWindow != null ? `${e.monthsPaid} of ${e.monthsInWindow}` : undefined}
+                      />
+                    </td>
                     <td className="px-4 py-2.5">
                       <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${BAND[e.band].badge}`}>
                         {Math.round(e.overallScore)} · {BAND[e.band].label}
@@ -115,8 +136,9 @@ export function MemberEngagement({ cooperativeId }: { cooperativeId?: string }) 
             </button>
           )}
           <p className="text-xs text-gray-500">
-            Each measure is 0-100, set against the most active member of the same cooperative. The engagement score is the
-            average of the two. Lowest first, because those are the members to speak to.
+            The score is the average of the two percentages (or paying in alone, for a member invited to nothing).
+            75 or more is active, 50 to 74 partly active, below 50 rarely taking part. Lowest first, because those are
+            the members to speak to.
           </p>
         </>
       )}

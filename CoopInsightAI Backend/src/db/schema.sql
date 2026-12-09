@@ -998,7 +998,9 @@ END $$;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_coop_request_type') THEN
+  -- Skipped once any later version of this check exists: re-adding the
+  -- first list would reject request types added since.
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname LIKE 'chk_coop_request_type%') THEN
     ALTER TABLE cooperative_requests ADD CONSTRAINT chk_coop_request_type
       CHECK (request_type IN ('formation','dissolution','change_objective',
                               'add_activity','change_name','duplicate_certificate'));
@@ -1394,7 +1396,8 @@ END $$;
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'chk_coop_request_type_v2'
+    SELECT 1 FROM pg_constraint
+     WHERE conname IN ('chk_coop_request_type_v2','chk_coop_request_type_v3')
   ) THEN
     ALTER TABLE cooperative_requests ADD CONSTRAINT chk_coop_request_type_v2
       CHECK (request_type IN ('formation','dissolution','change_objective',
@@ -1886,3 +1889,58 @@ CREATE TABLE IF NOT EXISTS ai_audits (
   run_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_ai_audits_coop ON ai_audits(cooperative_id, run_at DESC);
+
+-- user_sessions — tracked sign-in sessions
+ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_user_sessions_open ON user_sessions(user_id) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_user_sessions_active ON user_sessions(last_active_at DESC);
+
+-- good_standing — certificate of membership in good standing
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_coop_request_type_v3') THEN
+    ALTER TABLE cooperative_requests DROP CONSTRAINT IF EXISTS chk_coop_request_type_v2;
+    ALTER TABLE cooperative_requests ADD CONSTRAINT chk_coop_request_type_v3
+      CHECK (request_type IN ('formation','dissolution','change_objective',
+                              'add_activity','change_name','duplicate_certificate',
+                              'issue_report','good_standing'));
+  END IF;
+END $$;
+
+-- The member the certificate is about, their record as it stood when
+-- they asked (so every officer judges the same figures), and the
+-- certificate the approval issued.
+ALTER TABLE cooperative_requests ADD COLUMN IF NOT EXISTS member_id UUID REFERENCES members(id) ON DELETE SET NULL;
+ALTER TABLE cooperative_requests ADD COLUMN IF NOT EXISTS standing JSONB;
+ALTER TABLE cooperative_requests ADD COLUMN IF NOT EXISTS certificate_id UUID REFERENCES membership_certificates(id) ON DELETE SET NULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_membership_cert_purpose_v2') THEN
+    ALTER TABLE membership_certificates DROP CONSTRAINT IF EXISTS membership_certificates_purpose_check;
+    ALTER TABLE membership_certificates ADD CONSTRAINT chk_membership_cert_purpose_v2
+      CHECK (purpose IN ('exit','service','duplicate','good_standing'));
+  END IF;
+END $$;
+-- Which request issued it, for a certificate that did not come from an exit.
+ALTER TABLE membership_certificates ADD COLUMN IF NOT EXISTS request_id UUID REFERENCES cooperative_requests(id) ON DELETE SET NULL;
+
+-- good_standing — cooperative manager stage
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_coop_request_stage_v2') THEN
+    ALTER TABLE cooperative_requests DROP CONSTRAINT IF EXISTS cooperative_requests_current_stage_check;
+    ALTER TABLE cooperative_requests ADD CONSTRAINT chk_coop_request_stage_v2
+      CHECK (current_stage IN ('cooperative','sector','district','rca','closed'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_coop_review_stage_v2') THEN
+    ALTER TABLE cooperative_request_reviews DROP CONSTRAINT IF EXISTS cooperative_request_reviews_stage_check;
+    ALTER TABLE cooperative_request_reviews ADD CONSTRAINT chk_coop_review_stage_v2
+      CHECK (stage IN ('cooperative','sector','district','rca'));
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_coop_request_status_v2') THEN
+    ALTER TABLE cooperative_requests DROP CONSTRAINT IF EXISTS cooperative_requests_status_check;
+    ALTER TABLE cooperative_requests ADD CONSTRAINT chk_coop_request_status_v2
+      CHECK (status IN ('pending_cooperative','pending_sector','pending_district','pending_rca',
+                        'approved','rejected','withdrawn'));
+  END IF;
+END $$;

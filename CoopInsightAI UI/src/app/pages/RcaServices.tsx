@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { CooperativeRequests } from "./CooperativeRequests";
 import { IssueReportsPanel } from "./IssueReports";
+import { GoodStandingPanel } from "./GoodStanding";
 import { Membership } from "./Membership";
 import { useSearchParams } from "react-router";
 import { RequestsRegister } from "../components/RequestsRegister";
@@ -201,7 +202,7 @@ function AssessmentPanel({ assessment }: { assessment: Assessment }) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-type TabKey = "register" | "audits" | "membership" | "lifecycle" | "issues" | "apply" | "auditors";
+type TabKey = "register" | "audits" | "membership" | "standing" | "lifecycle" | "issues" | "apply" | "auditors";
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -244,6 +245,14 @@ const TABS: Array<{ key: TabKey; label: string; hint: string; roles: string[] }>
     label: "Leaving the cooperative",
     hint: "A member asks to leave; the general assembly decides.",
     roles: ["member", "manager", "cooperative", "admin", "generalManager"],
+  },
+  {
+    // A serving member asking for proof of membership — not leaving, so not
+    // under "Leaving the cooperative".
+    key: "standing",
+    label: "Membership certificate",
+    hint: "Ask for a certificate of membership in good standing; the RCA issues it.",
+    roles: ["member", "manager", "admin", "generalManager", "government"],
   },
   {
     key: "lifecycle",
@@ -441,6 +450,8 @@ export function RcaServices() {
         <CooperativeRequests />
       ) : tab === "issues" ? (
         <IssueReportsPanel />
+      ) : tab === "standing" ? (
+        <GoodStandingPanel />
       ) : tab === "auditors" ? (
         <AuditorRules catalogue={catalogue} />
       ) : !user?.cooperativeId && !catalogue.viewerIsOversight ? (

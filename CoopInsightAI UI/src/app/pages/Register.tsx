@@ -23,7 +23,7 @@ export function Register() {
     nationalId: "",
     password: "",
     confirmPassword: "",
-    role: "member" as "admin" | "manager" | "member" | "government" | "generalManager",
+    role: "member" as "member" | "manager" | "generalManager" | "government",
     cooperativeId: "",
     sector: "",
     registrationNumber: "",
@@ -87,14 +87,15 @@ export function Register() {
       return;
     }
 
-    if ((formData.role === "member" || formData.role === "manager") && !formData.cooperativeId) {
+    const belongsToCooperative = formData.role === "member" || formData.role === "manager";
+    if (belongsToCooperative && !formData.cooperativeId) {
       setError("Please select a cooperative");
       return;
     }
 
     setIsLoading(true);
 
-    const cooperativeId = formData.cooperativeId || undefined;
+    const cooperativeId = belongsToCooperative ? formData.cooperativeId || undefined : undefined;
 
     const result = await register({
       name: formData.name,
@@ -213,10 +214,7 @@ export function Register() {
               <select
                 value={formData.role}
                 onChange={(e) =>
-                  setFormData({
-                    ...formData,
-                    role: e.target.value as "admin" | "manager" | "member" | "government" | "generalManager",
-                  })
+                  setFormData({ ...formData, role: e.target.value as typeof formData.role })
                 }
                 className="w-full px-4 py-3 bg-input-background border border-border rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent outline-none text-foreground"
               >
@@ -224,12 +222,12 @@ export function Register() {
                 <option value="manager">Cooperative Manager</option>
                 <option value="generalManager">Gasabo General Manager</option>
                 <option value="government">RCA Officer</option>
-                <option value="admin">System Administrator</option>
-                {/* cooperative account removed */}
+                {/* No "System Administrator": administrator accounts cannot be self-registered. */}
               </select>
             </div>
 
             {(formData.role === "member" || formData.role === "manager") && (
+              <>
               <div>
                 <label className="block text-sm font-medium text-card-foreground mb-2">Sector (Gasabo District)</label>
                 <div className="relative">
@@ -249,9 +247,7 @@ export function Register() {
                   </select>
                 </div>
               </div>
-            )}
 
-            {(formData.role === "member" || formData.role === "manager") && (
               <div>
                 <label className="block text-sm font-medium text-card-foreground mb-2">Select Your Cooperative</label>
                 <div className="relative">
@@ -282,6 +278,7 @@ export function Register() {
                   </select>
                 </div>
               </div>
+              </>
             )}
 
             <div>

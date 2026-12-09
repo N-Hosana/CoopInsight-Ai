@@ -1,10 +1,11 @@
+import { authStore } from "./authStorage";
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 const getToken = (): string | null =>
-  localStorage.getItem("coopinsight_access_token");
+  authStore.get("access");
 
 const refreshAccessToken = async (): Promise<string | null> => {
-  const refreshToken = localStorage.getItem("coopinsight_refresh_token");
+  const refreshToken = authStore.get("refresh");
   if (!refreshToken) return null;
   try {
     const res = await fetch(`${BASE_URL}/auth/refresh-token`, {
@@ -13,14 +14,14 @@ const refreshAccessToken = async (): Promise<string | null> => {
       body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) {
-      localStorage.removeItem("coopinsight_access_token");
-      localStorage.removeItem("coopinsight_refresh_token");
-      localStorage.removeItem("coopinsight_user");
+      authStore.clear();
       window.location.href = "/login";
       return null;
     }
     const data = await res.json();
-    localStorage.setItem("coopinsight_access_token", data.accessToken);
+    authStore.set("access", data.accessToken);
+    // Sent when an older sign-in is moved onto a tracked session.
+    if (data.refreshToken) authStore.set("refresh", data.refreshToken);
     return data.accessToken;
   } catch {
     return null;

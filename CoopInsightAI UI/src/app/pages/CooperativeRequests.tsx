@@ -23,6 +23,7 @@ import {
   Inbox,
   AlertTriangle,
 } from "lucide-react";
+import { authStore } from "../services/authStorage";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -523,7 +524,12 @@ export function CooperativeRequests() {
       // belong to the "Report an issue" tab. They are filtered out here rather
       // than with `?type=` on the request, because this tab needs BOTH
       // formation and dissolution and the endpoint takes only one type.
-      setRequests((list.data ?? []).filter((r) => r.request_type !== "issue_report"));
+      // Issue reports and certificate requests have their own tabs.
+      setRequests(
+        (list.data ?? []).filter(
+          (r) => r.request_type !== "issue_report" && (r.request_type as string) !== "good_standing"
+        )
+      );
       setViewerStage(list.viewerStage ?? null);
       setCriteria(rules.data);
     } catch (err: any) {
@@ -751,7 +757,7 @@ export function CooperativeRequests() {
   };
 
   const uploadDoc = async (requestId: string, criterionId: string, file: File) => {
-    const token = localStorage.getItem("coopinsight_access_token");
+    const token = authStore.get("access");
     const body = new FormData();
     body.append("file", file);
     body.append("criterionId", criterionId);

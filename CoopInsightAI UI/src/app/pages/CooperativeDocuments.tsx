@@ -4,6 +4,7 @@ import { api } from "../services/api";
 import { Card } from "../components/Card";
 import { Button } from "../components/Button";
 import { FileText, Upload, Download, FolderOpen, Trash2 } from "lucide-react";
+import { authStore } from "../services/authStorage";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -136,7 +137,7 @@ export function CooperativeDocuments() {
     setIsUploading(true);
     setUploadError("");
 
-    const token = localStorage.getItem("coopinsight_access_token");
+    const token = authStore.get("access");
     const formData = new FormData();
     formData.append("file", selectedFile);
     formData.append("name", newDocName);
@@ -181,7 +182,7 @@ export function CooperativeDocuments() {
     // Open the tab first, synchronously, so the browser does not block it.
     const tab = download ? null : window.open("", "_blank");
     try {
-      const token = localStorage.getItem("coopinsight_access_token");
+      const token = authStore.get("access");
       const res = await fetch(
         `${BASE_URL}/cooperatives/${coopId}/documents/${doc.id}/file${download ? "?download=1" : ""}`,
         { headers: token ? { Authorization: `Bearer ${token}` } : {} }
@@ -213,7 +214,7 @@ export function CooperativeDocuments() {
     setAttachingId(doc.id);
     setFileError("");
     try {
-      const token = localStorage.getItem("coopinsight_access_token");
+      const token = authStore.get("access");
       const form = new FormData();
       form.append("file", file);
       const res = await fetch(`${BASE_URL}/cooperatives/${cooperativeId}/documents/${doc.id}/file`, {

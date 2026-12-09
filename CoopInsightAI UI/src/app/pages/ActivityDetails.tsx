@@ -20,6 +20,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
 import { downloadIcs } from "../services/calendar";
 import { AttendanceRegister } from "../components/AttendanceRegister";
+import { authStore } from "../services/authStorage";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -203,7 +204,7 @@ export function ActivityDetails() {
     setUploadingAttachment(true);
     setAttachmentError(null);
 
-    const token = localStorage.getItem("coopinsight_access_token");
+    const token = authStore.get("access");
     const body = new FormData();
     body.append("file", attachmentFile);
     body.append("name", attachmentName || attachmentFile.name);

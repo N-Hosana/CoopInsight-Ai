@@ -974,7 +974,13 @@ function MemberView({ responseWindowDays }: { responseWindowDays: number }) {
       // the whole point of one is that it is still there years later.
       api
         .get<{ data: MembershipCertificate[] }>("/membership/certificates")
-        .then((r) => setCertificates(Array.isArray(r.data) ? r.data : []))
+        // Certificates of good standing live on their own tab; this list is
+        // the certificate issued on leaving.
+        .then((r) =>
+          setCertificates(
+            Array.isArray(r.data) ? r.data.filter((c: any) => c.purpose !== "good_standing") : []
+          )
+        )
         .catch(() => setCertificates([]));
 
       const data = await api.get<{ data: ExitRequest[]; memberRecord: MemberRecord | null }>(

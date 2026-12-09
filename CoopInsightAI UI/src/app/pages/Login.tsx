@@ -65,7 +65,6 @@ export function Login() {
   const { sendOTP, verifyOTP, loginWithOTP, loginAttempts, lastLoginAttempt, devOtp, loginError } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"admin" | "manager" | "generalManager" | "member" | "government">("member");
   const [showOTP, setShowOTP] = useState(false);
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [error, setError] = useState("");
@@ -92,7 +91,7 @@ export function Login() {
     // The email is trimmed because it is routinely copied off the panel below
     // and picks up surrounding whitespace. The password deliberately is not:
     // silently stripping characters from a password hides real mistakes.
-    const otpSent = await sendOTP(email.trim(), password, role);
+    const otpSent = await sendOTP(email.trim(), password);
     if (otpSent) {
       setShowOTP(true);
     } else {
@@ -144,7 +143,7 @@ export function Login() {
     const isValidOTP = await verifyOTP(email, otpCode);
 
     if (isValidOTP) {
-      const success = await loginWithOTP(email, role);
+      const success = await loginWithOTP(email);
       if (success) {
         navigate("/");
       } else {
@@ -162,7 +161,6 @@ export function Login() {
     setOtp(["", "", "", "", "", ""]);
     setEmail("");
     setPassword("");
-    setRole("member");
     setError("");
     setIsLoading(false);
   };
@@ -193,29 +191,6 @@ export function Login() {
 
           {!showOTP ? (
             <form onSubmit={handleSubmit} className="space-y-5" autoComplete="off">
-              <div>
-                <label className="block text-sm font-medium text-card-foreground mb-2">I am a</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as any)}
-                  className="w-full px-4 py-3 bg-input-background border border-border rounded-lg focus:ring-2 focus:ring-ring focus:border-transparent outline-none text-foreground"
-                >
-                  <option value="member">Cooperative Member</option>
-                  <option value="manager">Cooperative Manager</option>
-                  <option value="generalManager">Gasabo General Manager</option>
-                  {/*
-                    One option, not three. All three oversight tiers
-                    authenticate as `government`; which tier an officer acts at
-                    comes from their account, never from this dropdown. Listing
-                    them separately would put three entries with the same value
-                    in the select, and picking any of them would show the first.
-                  */}
-                  <option value="government">
-                    Oversight Officer — sector, district or RCA
-                  </option>
-                  <option value="admin">System Administrator</option>
-                </select>
-              </div>
             <div>
               <label className="block text-sm font-medium text-card-foreground mb-2">Email Address</label>
               <div className="relative">

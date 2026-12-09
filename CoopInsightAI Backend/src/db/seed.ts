@@ -1121,7 +1121,7 @@ const COOPERATIVES: CoopSeed[] = [
   },
   {
     key: "FODECO",
-    name: "FODECO (Forced Development Cooperative)",
+    name: "FODECO (Force Development Cooperative)",
     type: "Trading",
     sector: "Remera",
     cell: "Remera",

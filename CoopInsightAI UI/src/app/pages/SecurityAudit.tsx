@@ -39,8 +39,22 @@ interface AccountRow {
   failed_7d: number;
 }
 
+interface SessionRow {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  startedAt: string;
+  lastSeenAt: string;
+  ip: string | null;
+  device: string;
+}
+
 interface Summary {
   activeSessions: number;
+  activeUsers: number;
+  activeWithinMinutes: number;
+  sessions: SessionRow[];
   usersSignedInToday: number;
   successfulLogins7d: number;
   failedLogins7d: number;
@@ -428,7 +442,6 @@ export function SecurityAudit() {
   };
 
   const s = summary;
-  const passed = s?.posture.filter((p) => p.ok).length ?? 0;
 
   return (
     <div className="space-y-6">
@@ -474,12 +487,14 @@ export function SecurityAudit() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           {
-            label: "Security checks passed", value: s ? `${passed}/${s.posture.length}` : "—",
-            sub: "Read from the running system", icon: Shield, bg: "bg-[#2D6A4F]/10", color: "text-[#2D6A4F]",
+            label: "Active sessions", value: s ? String(s.activeSessions) : "—",
+            sub: s ? `${s.activeUsers} ${s.activeUsers === 1 ? "person" : "people"} using the system in the last ${s.activeWithinMinutes} min` : "",
+            icon: Activity, bg: "bg-[#2D6A4F]/10", color: "text-[#2D6A4F]",
           },
           {
-            label: "Active sessions", value: s ? String(s.activeSessions) : "—",
-            sub: s ? `${s.usersSignedInToday} user(s) signed in today` : "", icon: Activity, bg: "bg-[#2D6A4F]/10", color: "text-[#2D6A4F]",
+            label: "Sign-ins (7 days)", value: s ? String(s.successfulLogins7d) : "—",
+            sub: s ? `${s.usersSignedInToday} ${s.usersSignedInToday === 1 ? "person" : "people"} signed in today` : "",
+            icon: User, bg: "bg-[#2D6A4F]/10", color: "text-[#2D6A4F]",
           },
           {
             label: "Failed sign-ins (7 days)", value: s ? String(s.failedLogins7d) : "—",
@@ -703,6 +718,46 @@ export function SecurityAudit() {
         {activeTab === "login" && (
           <div className="p-6 space-y-8">
             <div>
+              <h3 className="font-semibold text-gray-900 mb-1">Signed in now ({s?.activeSessions ?? 0})</h3>
+              <p className="text-xs text-gray-500 mb-3">
+                Every session used in the last {s?.activeWithinMinutes ?? 30} minutes. One person signed in on two devices
+                has two sessions.
+              </p>
+              {summaryLoading && !s ? <Spinner /> : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        {["User", "Signed in", "Last active", "Device / IP"].map((h) => (
+                          <th key={h} className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase whitespace-nowrap">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200">
+                      {s?.sessions.map((x) => (
+                        <tr key={x.id} className="hover:bg-gray-50">
+                          <td className="px-4 py-3">
+                            <p className="font-medium text-gray-900">{x.name}</p>
+                            <p className="text-xs text-gray-500">{x.email} · <span className="capitalize">{x.role}</span></p>
+                          </td>
+                          <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{when(x.startedAt)}</td>
+                          <td className="px-4 py-3 text-gray-700 whitespace-nowrap" title={when(x.lastSeenAt)}>{ago(x.lastSeenAt)}</td>
+                          <td className="px-4 py-3 text-gray-600">
+                            <p className="flex items-center gap-1"><Monitor className="w-3 h-3" /> {x.device}</p>
+                            <p className="text-xs font-mono text-gray-400">{x.ip ?? ""}</p>
+                          </td>
+                        </tr>
+                      ))}
+                      {s && s.sessions.length === 0 && (
+                        <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-500 text-sm">Nobody has used the system in the last {s.activeWithinMinutes} minutes.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div>
               <h3 className="font-semibold text-gray-900 mb-1">Accounts</h3>
               <p className="text-xs text-gray-500 mb-3">
                 Every account, its current session, and the last sign-in attempt made on it.
@@ -770,7 +825,8 @@ export function SecurityAudit() {
             <div>
               <h3 className="font-semibold text-gray-900 mb-1">Every sign-in attempt</h3>
               <p className="text-xs text-gray-500 mb-3">
-                Recorded at the password step; code checks are in the Audit Log.
+                A sign-in counts as successful once the emailed code is accepted. Wrong passwords and attempts on
+                locked accounts are recorded at the password step.
               </p>
               <div className="flex flex-wrap items-center gap-3 mb-4">
                 <div className="relative flex-1 min-w-48">

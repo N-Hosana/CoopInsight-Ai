@@ -199,6 +199,48 @@ def get_member_engagement_features(cooperative_id: str) -> list[dict[str, Any]]:
     return rows
 
 
+def get_member_engagement_window(cooperative_id: str, start: date, end: date) -> list[dict[str, Any]]:
+    """
+    Per member, what they did between `start` and `end`: the distinct months in
+    which they paid in, and the activities they were invited to and attended.
+    The same records the league table and monthly audit count, over a fixed
+    window, so the three agree.
+    """
+    return db.fetch_all(
+        """
+        SELECT m.id,
+               m.full_name,
+               m.membership_date,
+               (SELECT COUNT(DISTINCT DATE_TRUNC('month', mc.date)) FROM member_contributions mc
+                 WHERE mc.member_id = m.id AND mc.date BETWEEN %s AND %s) AS months_paid,
+               (SELECT COUNT(*) FROM activity_participants ap JOIN activities a ON a.id = ap.activity_id
+                 WHERE ap.member_id = m.id AND a.deleted_at IS NULL
+                   AND a.date BETWEEN %s AND %s AND a.status = 'completed') AS invited,
+               (SELECT COUNT(*) FROM activity_participants ap JOIN activities a ON a.id = ap.activity_id
+                 WHERE ap.member_id = m.id AND a.deleted_at IS NULL AND ap.attended
+                   AND a.date BETWEEN %s AND %s AND a.status = 'completed') AS attended
+          FROM members m
+         WHERE m.cooperative_id = %s AND m.deleted_at IS NULL
+           AND COALESCE(m.status, 'active') = 'active'
+         ORDER BY m.membership_number
+        """,
+        (start, end, start, end, start, end, cooperative_id),
+    )
+
+
+def cooperative_contribution_months(cooperative_id: str, start: date, end: date) -> set[date]:
+    """First days of the months between start and end in which the cooperative recorded any contribution."""
+    rows = db.fetch_all(
+        """
+        SELECT DISTINCT DATE_TRUNC('month', mc.date)::date AS month
+          FROM member_contributions mc JOIN members m ON m.id = mc.member_id
+         WHERE m.cooperative_id = %s AND mc.date BETWEEN %s AND %s
+        """,
+        (cooperative_id, start, end),
+    )
+    return {r["month"] for r in rows}
+
+
 def count_cooperative_activities(cooperative_id: str) -> int:
     row = db.fetch_one(
         """

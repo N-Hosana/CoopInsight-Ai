@@ -27,7 +27,7 @@ The backend's `AI_SERVICE_URL` must match the port (it defaults to
 `http://localhost:8000`).
 
 ```bash
-./.venv/Scripts/python.exe -m pytest tests/ -q     # 58 tests, no database needed
+./.venv/Scripts/python.exe -m pytest tests/ -q     # 72 tests, no database needed
 ```
 
 ---

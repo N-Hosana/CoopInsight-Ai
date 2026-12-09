@@ -8,6 +8,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { api } from "../services/api";
 import { RegistryBreakdown, Place } from "../components/RegistryBreakdown";
 import { Plus, Building2, Users, ChevronDown, ChevronUp, MessageSquare, ExternalLink } from "lucide-react";
+import { authStore } from "../services/authStorage";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
@@ -471,7 +472,7 @@ export function Cooperatives() {
   }>({ bylaws: null, constitution: null, license: null, permits: null });
 
   const uploadRegistrationDocument = async (cooperativeId: string, type: string, file: File) => {
-    const token = localStorage.getItem("coopinsight_access_token");
+    const token = authStore.get("access");
     const body = new FormData();
     body.append("file", file);
     body.append("name", file.name);

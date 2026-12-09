@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Building2, MapPin, User, CalendarRange } from "lucide-react";
 import { api } from "../services/api";
+import { authStore } from "../services/authStorage";
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -74,7 +75,7 @@ export function scopeQuery(v: ScopeValue, extra: Record<string, string> = {}): s
 // previous account's choices.
 let cached: { token: string | null; options: Promise<ScopeOptions> } | null = null;
 export function loadScopeOptions(): Promise<ScopeOptions> {
-  const token = localStorage.getItem("coopinsight_refresh_token");
+  const token = authStore.get("refresh");
   if (!cached || cached.token !== token) {
     const options = api.get<{ data: ScopeOptions }>("/reports/scope-options").then((r) => r.data);
     options.catch(() => { cached = null; });

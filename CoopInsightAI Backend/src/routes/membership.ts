@@ -30,6 +30,7 @@ import {
 import { broadcastToCooperative } from "../services/broadcast";
 import { assemblyDateTime, registerAllMembers } from "../services/assemblies";
 import { renderPdf, pdfFileName } from "../services/pdf";
+import { renderGoodStandingCertificate } from "../services/certificateDesign";
 
 const router = Router();
 
@@ -2001,6 +2002,37 @@ router.get("/certificates/:id/pdf", async (req: Request, res: Response) => {
       v ? new Date(v as string).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "Not recorded";
     const amount = (v: unknown) => (v == null ? "Not recorded" : `RWF ${Math.round(Number(v)).toLocaleString("en-US")}`);
 
+    // ── Certificate of membership in good standing ──────────────────────────
+    // Issued by the RCA to a serving member: its own landscape design, with the
+    // RCA's mark and a QR code that opens the public verification page.
+    if (c.purpose === "good_standing") {
+      const purpose = c.request_id
+        ? (await query(`SELECT purpose FROM cooperative_requests WHERE id = $1`, [c.request_id])).rows[0]?.purpose ?? null
+        : null;
+      const pdf = await renderGoodStandingCertificate({
+        certificateNumber: c.certificate_number,
+        verificationCode: c.verification_code,
+        memberName: c.member_name,
+        membershipNumber: c.membership_number,
+        nationalId: c.national_id,
+        cooperativeName: c.cooperative_name,
+        registrationNumber: c.registration_number,
+        joinedOn: c.joined_on,
+        monthsOfMembership: c.months_of_membership,
+        rolesHeld: c.roles_held,
+        purpose,
+        issuedAt: c.issued_at,
+        issuedByName: c.issued_by_name,
+        revokedAt: c.revoked_at,
+      });
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${pdfFileName(`good-standing-${c.certificate_number}`)}"`
+      );
+      return res.send(pdf);
+    }
+
     const pdf = await renderPdf({
       title: "Certificate of Membership",
       subtitle: `Certificate no. ${c.certificate_number}`,
@@ -2090,7 +2122,7 @@ router.get(
 router.get("/certificates/verify/:code", async (req: Request, res: Response) => {
   try {
     const result = await query(
-      `SELECT certificate_number, member_name, cooperative_name, registration_number,
+      `SELECT certificate_number, purpose, member_name, cooperative_name, registration_number,
               joined_on, left_on, months_of_membership, roles_held, issued_at,
               issued_by_name, revoked_at, revocation_reason
          FROM membership_certificates
@@ -2141,6 +2173,7 @@ router.get("/archive", authorize(...REVIEWER_ROLES), async (req: Request, res: R
          LEFT JOIN membership_exit_requests r ON r.id = m.exit_request_id
          LEFT JOIN membership_exit_settlements s ON s.exit_request_id = r.id
          LEFT JOIN membership_certificates mc ON mc.member_id = m.id AND mc.revoked_at IS NULL
+                                           AND mc.purpose <> 'good_standing'
         WHERE m.archived_at IS NOT NULL
           ${scoped ? "AND m.cooperative_id = $1" : ""}
         ORDER BY m.archived_at DESC`,

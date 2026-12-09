@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import { query } from "../config/db";
 import { authenticate, authorize } from "../middleware/auth";
 import bcrypt from "bcrypt";
+import { endAllSessions } from "../services/sessions";
 
 const router = Router();
 router.use(authenticate);
@@ -242,6 +243,7 @@ router.patch("/change-password", async (req: Request, res: Response) => {
       `UPDATE users SET password_hash = $1, last_password_changed_at = NOW(), refresh_token = NULL WHERE id = $2`,
       [newHash, userId]
     );
+    await endAllSessions(userId);
 
     res.json({ success: true, message: "Password changed successfully. Please log in again." });
   } catch (err) {

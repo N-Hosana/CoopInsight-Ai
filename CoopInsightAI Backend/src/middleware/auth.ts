@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { query } from "../config/db";
+import { touchSession } from "../services/sessions";
 
 export interface AuthUser {
   userId: string;
@@ -19,6 +20,8 @@ export interface AuthUser {
    */
   oversightLevel?: "sector" | "district" | "rca" | null;
   sector?: string | null;
+  /** The sign-in session this token belongs to (absent on tokens issued before sessions were tracked). */
+  sid?: string;
 }
 
 declare global {
@@ -86,6 +89,7 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       sector: row.sector,
       name: row.name ?? decoded.name,
     };
+    if (decoded.sid) touchSession(decoded.sid);
     next();
   } catch (err) {
     // The token verified; the lookup failed. Falling back to the claims keeps

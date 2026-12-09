@@ -176,6 +176,13 @@ PILLAR_MEASURES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+# Measures where zero means "none of it happened": no member paid in, nobody
+# attended, nothing planned was completed, nothing was held. Zero on these scores
+# 0, not a percentile. Otherwise a month in which no cooperative completed
+# anything gave every one of them an identical 50 — a tie read as "average"
+# when the truth was "nothing done".
+ZERO_SCORES_ZERO = {"contributing_share", "attendance_rate", "completion_rate", "activity_rate"}
+
 MEASURE_LABELS = {
     measure["key"]: measure["label"]
     for measures in PILLAR_MEASURES.values()
@@ -190,18 +197,39 @@ def _month_key(value: date) -> str:
 
 
 def available_periods(limit: int = 24) -> list[str]:
-    """Months that actually have transaction activity, newest first."""
+    """
+    Months in which anything was recorded — money, contributions or a completed
+    activity — up to today, newest first. Counting transactions alone left out
+    months the rest of the system reports on, so this table opened on an earlier
+    month than every other screen.
+    """
     rows = db.fetch_all(
         """
-        SELECT DISTINCT DATE_TRUNC('month', date)::date AS period
-          FROM transactions
-         WHERE status = 'completed'
+        SELECT DISTINCT DATE_TRUNC('month', d)::date AS period FROM (
+          SELECT date AS d FROM transactions WHERE status = 'completed'
+          UNION ALL SELECT date FROM member_contributions
+          UNION ALL SELECT date FROM activities WHERE deleted_at IS NULL AND status = 'completed'
+        ) x
+         WHERE d <= CURRENT_DATE
          ORDER BY period DESC
          LIMIT %s
         """,
         (limit,),
     )
     return [_month_key(r["period"]) for r in rows]
+
+
+def default_period(periods: list[str]) -> str:
+    """
+    The month shown when none is asked for: the same month the monthly audit
+    and the AI audit default to (the last completed month, or the last month
+    holding data if that is earlier), so every screen opens on one month.
+    """
+    from .monthly_audit import _default_period  # local import: avoids a cycle at load time
+
+    wanted = _month_key(_default_period())
+    earlier = [p for p in periods if p <= wanted]
+    return earlier[-1] if earlier else periods[-1]
 
 
 def _monthly_facts() -> dict[str, dict[str, dict[str, float]]]:
@@ -315,12 +343,15 @@ def _measure_values(
 
     income = month.get("income", 0.0)
     expense = month.get("expense", 0.0)
-    surplus_per_member = (income - expense) / members
+    # No transaction recorded at all this month means the books were not
+    # filed, not that the cooperative broke even: finances are left unmeasured.
+    books_filed = "income" in month or "expense" in month
+    surplus_per_member = (income - expense) / members if books_filed else None
 
     cumulative = _cumulative_savings(coop_facts, periods)
     growth_per_member = (
         (cumulative.get(period, 0.0) - cumulative.get(previous, 0.0)) / members
-        if previous
+        if previous and books_filed
         else None
     )
 
@@ -360,8 +391,8 @@ def _measure_values(
     evidence = {
         "income": round(income, 2),
         "expense": round(expense, 2),
-        "surplus": round(income - expense, 2),
-        "surplusPerMember": round(surplus_per_member, 2),
+        "surplus": round(income - expense, 2) if books_filed else None,
+        "surplusPerMember": round(surplus_per_member, 2) if surplus_per_member is not None else None,
         "savingsGrowthPerMember": round(growth_per_member, 2) if growth_per_member is not None else None,
         "contributors": int(contributors),
         "contributorShare": round(contributing_share, 1),
@@ -395,7 +426,10 @@ def _score_pillars(
         if value is None:
             unmeasured.append(MEASURE_LABELS[key])
             continue
-        measure_scores[key] = _percentile(value, populations[key])
+        if key in ZERO_SCORES_ZERO and value <= 0:
+            measure_scores[key] = 0.0
+        else:
+            measure_scores[key] = _percentile(value, populations[key])
 
     pillar_scores: dict[str, float | None] = {}
     for pillar, measures in PILLAR_MEASURES.items():
@@ -445,7 +479,7 @@ def league_table(period: str | None = None) -> dict[str, Any]:
             "note": "No completed transactions on record, so no month can be scored.",
         }
 
-    target = period if period in periods else periods[-1]
+    target = period if period in periods else default_period(periods)
     index = periods.index(target)
     previous = periods[index - 1] if index > 0 else None
 
@@ -651,7 +685,7 @@ def fit(_parameters: dict[str, Any] | None = None) -> dict[str, Any]:
             "note": "Need at least 2 active cooperatives and 1 month of transactions.",
         }
 
-    latest = league_table(periods[0])
+    latest = league_table()
     composites = [s["compositeScore"] for s in latest["standings"]]
     spread = float(np.std(composites)) if composites else 0.0
 

@@ -230,6 +230,20 @@ class TestLeaguePillars:
             rankings._percentile(100.0, populations["surplus_per_member"])
         )
 
+    def test_doing_nothing_scores_zero_not_the_middle_of_a_tie(self):
+        """A month where no cooperative completed anything gave them all 50."""
+        from app.analytics import rankings
+
+        populations = {key: [0.0, 0.0, 0.0] for key in rankings.ALL_MEASURE_KEYS}
+        values: dict[str, float | None] = {key: 0.0 for key in rankings.ALL_MEASURE_KEYS}
+
+        pillars, scores, _, _ = rankings._score_pillars(values, populations)
+
+        assert pillars["activities"] == 0.0
+        assert scores["contributing_share"] == 0.0
+        # Surplus can be negative, so zero there is a real figure and still ranked.
+        assert scores["surplus_per_member"] == 50.0
+
 
 class TestBanding:
     def test_bands_are_ordered(self):

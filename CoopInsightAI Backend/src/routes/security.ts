@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import { query } from "../config/db";
 import { authenticate, authorize } from "../middleware/auth";
+import { ACTIVE_SESSION, ACTIVE_WITHIN_MINUTES, endAllSessions } from "../services/sessions";
 
 const router = Router();
 router.use(authenticate);
@@ -128,11 +129,11 @@ router.get("/summary", authorize("admin", "generalManager"), async (_req: Reques
   try {
     await detectAnomalies();
 
-    const [counts, accounts, anomalies, checks] = await Promise.all([
+    const [counts, accounts, anomalies, checks, sessions] = await Promise.all([
       query(`
         SELECT
-          (SELECT COUNT(*) FROM users WHERE refresh_token IS NOT NULL
-                                        AND last_login_at > NOW() - INTERVAL '7 days')       AS active_sessions,
+          (SELECT COUNT(*) FROM user_sessions s WHERE ${ACTIVE_SESSION})                     AS active_sessions,
+          (SELECT COUNT(DISTINCT s.user_id) FROM user_sessions s WHERE ${ACTIVE_SESSION})    AS active_users,
           (SELECT COUNT(DISTINCT user_id) FROM login_activity
             WHERE status = 'success' AND attempted_at >= date_trunc('day', NOW()))            AS users_today,
           (SELECT COUNT(*) FROM login_activity WHERE status = 'success'
@@ -153,7 +154,7 @@ router.get("/summary", authorize("admin", "generalManager"), async (_req: Reques
         SELECT u.id, u.name, u.email, u.role, u.status, u.email_verified, u.oversight_level,
                u.failed_attempts, u.locked_until, u.last_login_at,
                (u.locked_until > NOW()) AS is_locked,
-               (u.refresh_token IS NOT NULL AND u.last_login_at > NOW() - INTERVAL '7 days') AS has_session,
+               EXISTS (SELECT 1 FROM user_sessions s WHERE s.user_id = u.id AND ${ACTIVE_SESSION}) AS has_session,
                c.name AS cooperative_name,
                last.ip_address AS last_ip, last.user_agent AS last_user_agent, last.attempted_at AS last_attempt_at,
                last.status AS last_attempt_status,
@@ -171,6 +172,12 @@ router.get("/summary", authorize("admin", "generalManager"), async (_req: Reques
           (SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active')         AS admins,
           (SELECT COUNT(*) FROM users WHERE password_hash NOT LIKE '$2%')                 AS weak_hashes,
           (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid())                      AS db_ssl`),
+      query(`
+        SELECT s.id, s.created_at, s.last_active_at, s.ip_address, s.user_agent,
+               u.name, u.email, u.role, u.oversight_level
+          FROM user_sessions s JOIN users u ON u.id = s.user_id
+         WHERE ${ACTIVE_SESSION}
+         ORDER BY s.last_active_at DESC`),
     ]);
 
     const c = counts.rows[0];
@@ -209,6 +216,18 @@ router.get("/summary", authorize("admin", "generalManager"), async (_req: Reques
       success: true,
       data: {
         activeSessions: n(c.active_sessions),
+        activeUsers: n(c.active_users),
+        activeWithinMinutes: ACTIVE_WITHIN_MINUTES,
+        sessions: sessions.rows.map((r: any) => ({
+          id: r.id,
+          name: r.name,
+          email: r.email,
+          role: r.oversight_level ? `${r.oversight_level} officer` : r.role,
+          startedAt: r.created_at,
+          lastSeenAt: r.last_active_at,
+          ip: r.ip_address,
+          device: deviceOf(r.user_agent),
+        })),
         usersSignedInToday: n(c.users_today),
         successfulLogins7d: n(c.success_7d),
         failedLogins7d: n(c.failed_7d),
@@ -663,6 +682,7 @@ router.patch("/users/:id/suspend", authorize("admin", "generalManager"), async (
     if (!result.rows.length) {
       return res.status(404).json({ success: false, message: "User not found" });
     }
+    await endAllSessions(id);
     res.json({ success: true, data: result.rows[0] });
   } catch (err) {
     console.error(err);

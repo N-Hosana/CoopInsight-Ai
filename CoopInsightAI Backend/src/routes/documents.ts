@@ -32,7 +32,7 @@ router.get("/verify/:code", async (req: Request, res: Response) => {
     // Membership certificates carry their own code; the same page checks them.
     if (!doc) {
       const cert = await query(
-        `SELECT certificate_number, member_name, cooperative_name,
+        `SELECT certificate_number, purpose, member_name, cooperative_name,
                 TO_CHAR(joined_on, 'YYYY-MM-DD') AS joined_on, TO_CHAR(left_on, 'YYYY-MM-DD') AS left_on, issued_at,
                 issued_by_name, revoked_at
            FROM membership_certificates WHERE UPPER(verification_code) = $1`,
@@ -45,10 +45,16 @@ router.get("/verify/:code", async (req: Request, res: Response) => {
           valid: !c.revoked_at,
           message: c.revoked_at
             ? `This certificate was revoked on ${new Date(c.revoked_at).toLocaleDateString("en-GB")}.`
-            : "This membership certificate was issued through CoopInsightAI.",
+            : c.purpose === "good_standing"
+              ? "This certificate of good standing was issued by the RCA through CoopInsightAI. It " +
+                "states the member's standing on the day it was issued."
+              : "This membership certificate was issued through CoopInsightAI.",
           data: {
             reference: c.certificate_number,
-            title: `Certificate of Membership — ${c.member_name}`,
+            title:
+              c.purpose === "good_standing"
+                ? `Certificate of Membership in Good Standing — ${c.member_name}`
+                : `Certificate of Membership — ${c.member_name}`,
             kind: "certificate",
             covers: c.cooperative_name,
             periodFrom: c.joined_on,
